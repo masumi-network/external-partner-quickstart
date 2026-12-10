@@ -114,3 +114,17 @@ test("rejects a replayed token", async () => {
   assert.equal((await call("/conversations", { body: {}, auth })).status, 200);
   assert.equal((await call("/conversations", { body: {}, auth })).status, 401);
 });
+
+test("answers 400 to an unparsable request URL instead of crashing", async () => {
+  const { request } = await import("node:http");
+  const status = await new Promise((resolve, reject) => {
+    const req = request(`${baseUrl}/health`, { path: "//" }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+  assert.equal(status, 400);
+  assert.equal((await fetch(`${baseUrl}/health`)).status, 200);
+});

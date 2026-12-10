@@ -13,7 +13,7 @@ Full documentation: [`docs/`](docs/README.md), covering [architecture](docs/arch
 
 ## Requirements
 
-- Node.js 24 or newer
+- Node.js 26 (the template runs on Node.js 24 or newer; the Sokosumi CLI needs 26)
 - Sokosumi CLI 2.2 or newer: `npm install --global @masumi_network/sokosumi`
 - A public `https` URL for your server. For local testing, use a tunnel such as `cloudflared tunnel --url http://127.0.0.1:8787`.
 

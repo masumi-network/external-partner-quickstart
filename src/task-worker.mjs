@@ -23,18 +23,21 @@ mkdirSync(".local", { recursive: true, mode: 0o700 });
 const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : { cursor: null, tasks: {} };
 const save = () => writeFileSync(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 });
 
-function readNewReadyTasks() {
-  const ready = [];
+// Queues new READY Tasks in the same write that moves the cursor, so a crash
+// or a failed poll never skips a Task.
+function queueNewReadyTasks() {
   while (true) {
     const page = sokosumi(["events", "--limit", "50", ...(state.cursor ? ["--cursor", state.cursor] : [])]);
     for (const event of page.data) {
-      if (event.status === "READY" && !state.tasks[event.taskId]) ready.push(event.taskId);
+      if (event.status === "READY" && !state.tasks[event.taskId]) state.tasks[event.taskId] = "queued";
       state.cursor = event.id;
     }
     save();
-    if (!page.meta?.pagination?.nextCursor || page.data.length === 0) return [...new Set(ready)];
+    if (!page.meta?.pagination?.nextCursor || page.data.length === 0) return;
   }
 }
+
+const queuedTasks = () => Object.keys(state.tasks).filter((taskId) => state.tasks[taskId] === "queued");
 
 async function work(taskId) {
   // Record each step before it runs: after a crash, a Task stuck mid-way is
@@ -61,17 +64,18 @@ async function work(taskId) {
 console.log(`Task worker for Coworker ${coworkerId} (${organizationId ?? "personal Workspace"})`);
 while (true) {
   try {
-    for (const taskId of readNewReadyTasks()) {
-      try {
-        await work(taskId);
-      } catch (error) {
-        state.tasks[taskId] = `failed:${state.tasks[taskId]}`;
-        save();
-        console.error(`Task ${taskId} failed, inspect it before retrying:`, error.message.slice(0, 300));
-      }
-    }
+    queueNewReadyTasks();
   } catch (error) {
     console.error("Polling failed:", error.message.slice(0, 300));
+  }
+  for (const taskId of queuedTasks()) {
+    try {
+      await work(taskId);
+    } catch (error) {
+      state.tasks[taskId] = `failed:${state.tasks[taskId]}`;
+      save();
+      console.error(`Task ${taskId} failed, inspect it before retrying:`, error.message.slice(0, 300));
+    }
   }
   await new Promise((resolve) => setTimeout(resolve, 5000));
 }

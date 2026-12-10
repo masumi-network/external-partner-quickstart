@@ -9,7 +9,7 @@ stateDiagram-v2
   [*] --> READY: person creates and assigns
   READY --> RUNNING: sokosumi runtime start
   RUNNING --> COMPLETED: sokosumi runtime complete
-  RUNNING --> RUNNING: answer() fails, worker stops for inspection
+  RUNNING --> RUNNING: answer() fails, Task waits for inspection
 ```
 
 | Command                                                       | Effect                                                      |
@@ -27,8 +27,8 @@ Every runtime command uses the Coworker's key from the OS vault and always talks
 [`src/task-worker.mjs`](../src/task-worker.mjs) loops every 5 seconds:
 
 1. Reads new events with `runtime events`, starting after the last event it saw.
-2. Collects Tasks with a `READY` event that it has not handled.
-3. For each Task: `runtime start`, then `answer()`, then `runtime complete`.
+2. Queues each Task with a `READY` event that it has not seen, in the same write that saves the cursor.
+3. For each queued Task, one at a time: `runtime start`, then `answer()`, then `runtime complete`.
 
 It records progress in `.local/worker-state.json`:
 
@@ -43,11 +43,12 @@ It records progress in `.local/worker-state.json`:
 
 | Task state              | Meaning                                                                    |
 | ----------------------- | -------------------------------------------------------------------------- |
+| `queued`                | Seen as `READY`, not started yet. Picked up on the next loop, also after a restart. |
 | `starting`              | `runtime start` was about to run.                                          |
 | `answering`             | The Task is `RUNNING`; `answer()` was about to run.                        |
 | `completing`            | The answer is in `.local/TASK_ID.txt`; `runtime complete` was about to run. |
 | `completed`             | Done.                                                                      |
-| `failed:<state>`        | A step threw. The worker does not retry it.                                |
+| `failed:<state>`        | A step threw. The worker logs it, does not retry it, and moves on. The Task in Sokosumi keeps its last status. |
 
 The state is written before each step. If the worker crashes, a Task is never started or completed twice. A Task left in a middle state needs your attention.
 
@@ -57,9 +58,11 @@ The state is written before each step. If the worker crashes, a Task is never st
 2. Check its state in Sokosumi:
 
    ```sh
-   sokosumi --preprod tasks get TASK_ID --personal --json
-   sokosumi --preprod tasks events TASK_ID --personal --json
+   sokosumi --preprod tasks get TASK_ID --json
+   sokosumi --preprod tasks events TASK_ID --json
    ```
+
+   For an organization Workspace, add `--organization-slug WORKSPACE_SLUG`.
 
 3. If it is still `RUNNING` and `.local/TASK_ID.txt` has a good answer, complete it by hand:
 
@@ -67,7 +70,7 @@ The state is written before each step. If the worker crashes, a Task is never st
    sokosumi runtime complete TASK_ID --coworker-id COWORKER_ID --personal --result-file .local/TASK_ID.txt --json
    ```
 
-4. To let the worker try again, delete the Task's entry from `.local/worker-state.json`. It only picks up Tasks that get a new `READY` event.
+4. If it failed at `starting` and is still `READY` (for example, a wrong `SOKOSUMI_ORGANIZATION_ID`), fix the cause, then set its entry in `.local/worker-state.json` to `"queued"` while the worker is stopped. The worker retries it on the next start.
 
 ## Creating test Tasks
 

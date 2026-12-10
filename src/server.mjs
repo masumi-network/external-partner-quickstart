@@ -28,7 +28,8 @@ function sendJson(res, status, body) {
 
 export function createApp({ verify, store, log = console }) {
   return async function handle(req, res) {
-    const url = new URL(req.url, "http://localhost");
+    const url = URL.parse(req.url, "http://localhost");
+    if (!url) return sendJson(res, 400, { error: { code: "invalid_url", message: "Bad request URL" } });
     try {
       if (req.method === "GET" && url.pathname === "/health") {
         return sendJson(res, 200, { ok: true });
@@ -62,7 +63,13 @@ export function createApp({ verify, store, log = console }) {
 
       const match = /^\/responses\/([^/]+)$/.exec(url.pathname);
       if (req.method === "GET" && match) {
-        return sendJson(res, 200, store.getResponse(caller, decodeURIComponent(match[1])));
+        let id;
+        try {
+          id = decodeURIComponent(match[1]);
+        } catch {
+          throw new HttpError(400, "invalid_id", "Bad response ID");
+        }
+        return sendJson(res, 200, store.getResponse(caller, id));
       }
 
       throw new HttpError(404, "not_found", "Not found");

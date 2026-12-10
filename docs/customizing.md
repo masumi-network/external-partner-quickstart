@@ -12,7 +12,7 @@ export async function answer(messages, caller) {
 - **Chat** passes the conversation so far, oldest first. The last item is the new message.
 - **Tasks** pass one user message: the Task name and description.
 
-Throw an error when you cannot answer. Chat then shows the reply as failed. The worker marks the Task `failed` and stops.
+Throw an error when you cannot answer. Chat then shows the reply as failed. The worker records the Task as `failed:answering` and moves on; the Task stays `RUNNING` in Sokosumi until you finish it by hand (see [Recovering a failed Task](tasks.md#recovering-a-failed-task)).
 
 ## Use a model
 
